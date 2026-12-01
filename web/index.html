@@ -98,6 +98,19 @@
   .browser-note { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
   .local-note { margin: 8px 0 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--info-bg); color: var(--info-fg); font-size: 12px; }
   .local-note[hidden] { display: none; }
+  dialog.ask { width: min(480px, calc(100% - 32px)); padding: 0; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); color: var(--text); box-shadow: 0 20px 60px rgb(0 0 0 / .35); }
+  dialog.ask::backdrop { background: rgb(10 14 15 / .55); }
+  dialog.ask form { padding: 20px; }
+  dialog.ask h2 { font-size: 16px; margin: 0 0 10px; letter-spacing: -0.01em; }
+  dialog.ask p { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+  dialog.ask p b { color: var(--text); font-weight: 600; }
+  dialog.ask .risk { padding: 10px 12px; border-radius: var(--r-md); background: var(--warn-bg); color: var(--warn-fg); }
+  dialog.ask .risk b { color: inherit; }
+  dialog.ask ol { margin: 0 0 10px; padding-left: 18px; font-size: 13px; }
+  dialog.ask li { margin: 4px 0; }
+  dialog.ask code { font: 12px var(--mono); background: var(--sunken); padding: 1px 5px; border-radius: 4px; word-break: break-all; }
+  dialog.ask .status { min-height: 18px; font-size: 12px; color: var(--danger); margin: 0; }
+  .ask-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
   .form-error:empty { display: none; }
 
   /* Charger */
@@ -282,6 +295,13 @@
   </main>
 </div>
 <div class="toast" id="toast" role="status"></div>
+<dialog class="ask" id="local-dialog" aria-labelledby="local-title">
+  <form method="dialog">
+    <h2 id="local-title"></h2>
+    <div id="local-body"></div>
+    <div class="ask-actions" id="local-actions"></div>
+  </form>
+</dialog>
 
 <script type="module" src="./src/main.ts"></script>
 </body>

@@ -2,7 +2,7 @@
 import { connect, type Action, type Outage } from "./api";
 import type { ChargerSnapshot, Frame } from "./engine/charger";
 import type { Version } from "./engine/schemas";
-import { accessState, addressSpace, isBrave, requestAccess, type AccessState } from "./local-access";
+import { accessState, addressSpace, isBrave, requestAccess, type AccessState, type AddressSpace } from "./local-access";
 
 type Conn = ChargerSnapshot["connectors"][number];
 type Described = { title: string; kind: "call" | "result" | "err"; body: unknown };
@@ -154,12 +154,15 @@ $("#connect").addEventListener("submit", async (e) => {
   try {
     // A public page reaching this machine or the local network needs the user's OK; ask before connecting.
     const target = addressSpace(url, location.hostname);
-    if (target && (await accessState(target)) !== "granted") {
+    if (target) {
       btn.lastChild!.textContent = "Waiting for local access…";
-      toast("Your browser may ask to allow access to your local network: choose Allow.");
-      const state = await requestAccess(url, target);
+      const state = await askLocalAccess(url, target);
+      if (state === "cancelled") {
+        msg.textContent = "Not connected: your browser blocks this site from reaching a backend on your computer.";
+        return;
+      }
       access.set(url, state);
-      if (state === "denied") msg.textContent = blockedText(url);
+      void updateLocalNote();
       btn.lastChild!.textContent = "Connecting…";
     }
     const c = await api("add", {
@@ -220,6 +223,67 @@ function blockedText(url: string) {
     `Your browser is blocking this site from reaching ${new URL(url).host}. Allow it: click the icon left of the ` +
     `address bar, open Site settings, set "${siteSettingName()}" to Allow, then press Reconnect.`
   );
+}
+
+/** Get local access the way a user expects: the browser's own prompt, straight away (nothing to click first).
+ * Only when the browser already blocks this site, and so will not ask, explain how to unblock it. Resolves with
+ * the final state, or "cancelled" when the user closed that explanation. */
+async function askLocalAccess(url: string, target: AddressSpace): Promise<AccessState | "cancelled"> {
+  let state = await accessState(target);
+  if (state === "granted") return state;
+  if (state !== "denied") return requestAccess(url, target); // the browser asks (or, without the permission, lets it through)
+  const dialog = $<HTMLDialogElement>("#local-dialog");
+  const host = esc(new URL(url).host);
+  const where = target === "loopback" ? "your computer" : "a device on your local network";
+  const site = esc(location.origin);
+  const brave = isBrave();
+  const setting = brave ? "Localhost access" : "Local network access";
+  const settingsUrl = brave ? "brave://settings/content/localhostAccess" : "chrome://settings/content/localNetworkAccess";
+
+  const render = (note = "") => {
+    $("#local-title").textContent = "Your browser is blocking local access";
+    $("#local-body").innerHTML = `<p>The backend at <b>${host}</b> is on ${where}, and your browser has blocked
+         ${site} from reaching it, so it will not ask again and the charger cannot connect. A page cannot change
+         this; you can, once:</p>
+         <ol>
+           <li>Click the icon left of the address bar, open <b>Site settings</b>.</li>
+           <li>Set <b>${setting}</b> to <b>Ask</b> or <b>Allow</b>.</li>
+           <li>Or open <code>${settingsUrl}</code> and remove this site from the blocked list.</li>
+         </ol>
+         <p class="risk"><b>What allowing does.</b> Pages on ${site} can connect to services on ${where}, not just
+           this backend. The simulator only connects to the URL you enter. You can take it back in Site settings.</p>
+         <p class="status" role="status">${esc(note)}</p>`;
+    $("#local-actions").innerHTML = `<button class="btn" value="cancel" type="submit">Close</button>
+         <button class="btn" value="copy" type="submit">Copy settings link</button>
+         <button class="btn primary" value="check" type="submit" autofocus>Check again</button>`;
+  };
+
+  const choice = () =>
+    new Promise<string>((resolve) => {
+      dialog.addEventListener("close", () => resolve(dialog.returnValue || "cancel"), { once: true });
+      dialog.returnValue = "";
+      if (!dialog.open) dialog.showModal();
+    });
+
+  render();
+  for (;;) {
+    const answer = await choice();
+    if (answer === "cancel") return "cancelled";
+    if (answer === "copy") {
+      try {
+        await navigator.clipboard.writeText(settingsUrl);
+        render("Copied. Paste it into the address bar.");
+      } catch {
+        render(`Copy is not available here: type ${settingsUrl} into the address bar.`);
+      }
+      continue;
+    }
+    // check again
+    state = await accessState(target);
+    if (state === "granted") return state;
+    if (state !== "denied") return requestAccess(url, target); // set back to Ask: the browser asks now
+    render("Still blocked. Change the setting, then press Check again.");
+  }
 }
 
 /** Why a charger on this machine or the local network cannot connect, and what to do: null if not that case. */
@@ -470,9 +534,9 @@ $("#board").addEventListener("click", async (e) => {
       if (c && target && !asking) {
         asking = true;
         renderBoard();
-        const state = await requestAccess(c.url, target).finally(() => (asking = false));
-        access.set(c.url, state);
-        if (state === "denied") toast(blockedText(c.url), true);
+        const state = await askLocalAccess(c.url, target).finally(() => (asking = false));
+        if (state !== "cancelled") access.set(c.url, state);
+        if (state === "cancelled" || state === "denied") renderBoard();
         else {
           await api("reconnect", { cpid }); // try now instead of waiting out the backoff
           toast("Reconnecting…");
