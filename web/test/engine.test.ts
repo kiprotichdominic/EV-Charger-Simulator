@@ -38,9 +38,9 @@ describe("OCPP 1.6J", () => {
 
     expect(await charger.tap(1, "RFID0001")).toBe("Accepted");
     await charger.plugIn(1);
-    await until(() => csms.last("StartTransaction"), "start");
-    const tx = charger.connectors.get(1)!.transaction;
-    expect(tx).toBe(100);
+    // The charger takes the transaction ID from the backend's answer, a moment after the request arrives.
+    await until(() => charger.connectors.get(1)!.transaction != null, "start");
+    expect(charger.connectors.get(1)!.transaction).toBe(100);
     await until(() => csms.received.filter((r) => r.action === "MeterValues").length >= 2, "readings");
     const reading = csms.last("MeterValues")!;
     expect(reading.transactionId).toBe(100);
@@ -152,7 +152,8 @@ describe("OCPP 2.1", () => {
     const ended = csms.last("TransactionEvent", (p) => p.eventType === "Ended")!;
     expect(ended.transactionInfo.stoppedReason).toBe("PowerLoss");
     expect(csms.actions().filter((a) => a === "BootNotification")).toHaveLength(2); // it rebooted
-    expect(charger.connectors.get(1)!.transaction).toBeNull();
+    // The charger clears the transaction once the backend has answered the stop, a moment after it arrives.
+    await until(() => charger.connectors.get(1)!.transaction == null && !charger.connectors.get(1)!.saved, "cleared");
     expect(csms.invalid).toEqual([]);
   });
 
