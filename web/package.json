@@ -1,0 +1,24 @@
+{
+  "name": "ccms-charger-simulator-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "schemas": "node scripts/copy-schemas.mjs"
+  },
+  "dependencies": {
+    "ajv": "^8.20.0",
+    "ajv-draft-04": "^1.0.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.0",
+    "vitest": "^4.1.12",
+    "ws": "^8.23.1"
+  }
+}

@@ -15,6 +15,13 @@ Click the animation to open the full-quality video ([docs/demo.mp4](docs/demo.mp
 
 ![The charger simulator page, with the connect form on the left and the message log on the right](docs/screenshot.png)
 
+## Two ways to run it
+
+- **In the browser** ([`web/`](web/)): the same simulator ported to TypeScript, running entirely in the page,
+  published to GitHub Pages. Nothing to install. See [In the browser](#in-the-browser).
+- **Locally with Python** (`simulator/`, below): adds password (Basic auth) support, and reports why a handshake
+  was refused.
+
 ## Requirements
 
 - Python 3.12+
@@ -147,6 +154,37 @@ curl -X POST localhost:8001/api/chargers/SIM-001/tap -H 'content-type: applicati
 
 Actions that conflict with the charger's state (for example tapping while offline) return `409` with the
 reason.
+
+## In the browser
+
+`web/` is a static app (TypeScript and Vite) with the same page and the same charger behaviour. The engine,
+a port of `engine.py`, runs in a Web Worker so its timing holds when the tab is in the background. Payloads are
+checked against the official OCPP schema files copied from the `ocpp` package (`web/src/schemas/`), validated
+the way that package validates them (Draft 4, no format checks). Each version's schemas load only when it is
+used.
+
+```bash
+cd web
+npm install
+npm run dev       # http://localhost:5173
+npm test          # engine tests against a mock CSMS
+npm run build     # static site in web/dist
+npm run schemas   # refresh the schemas from the installed ocpp package
+```
+
+The workflow `.github/workflows/pages.yml` tests, builds and publishes it on every push to `main` that touches
+`web/`. Enable it once under **Settings → Pages → Source: GitHub Actions**.
+
+What differs from the Python version, because of what a browser allows:
+
+| | Python | Browser |
+| --- | --- | --- |
+| Password (Basic auth) | Yes | No: a browser WebSocket cannot send an Authorization header |
+| `ws://` | Any host | Only to localhost from the published (HTTPS) page; use `wss://` otherwise |
+| Refused handshake (401, bad subprotocol) | Marked failed, no retry | The browser does not say why, so it keeps retrying with backoff |
+| Network drop / power cut | The socket is aborted | The charger stops using the socket at once and closes it (code 4000) just before reconnecting; until then the backend sees it open |
+| Lifetime | Until the server stops | Until the tab is closed or reloaded (the page warns first) |
+| HTTP API | Yes | No; the page talks to the worker |
 
 ## How it is built
 

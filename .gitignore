@@ -22,3 +22,16 @@ venv/
 
 # Claude Code
 .claude/settings.json
+
+# Web app (web/): dependencies, build output, caches, logs
+node_modules/
+web/dist/
+web/dist-ssr/
+web/coverage/
+web/.vite/
+*.tsbuildinfo
+*.local
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
