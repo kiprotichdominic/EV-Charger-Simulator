@@ -101,9 +101,11 @@ describe("OCPP 2.0.1", () => {
     expect(started.transactionInfo.remoteStartId).toBe(42);
     expect(started.seqNo).toBe(0);
 
+    charger.networkDrop(0.8);
+    // Frames sent before the drop may still be on the wire: let them land, then count.
+    await new Promise((r) => setTimeout(r, 100));
     const before = csms.received.length;
-    charger.networkDrop(0.4);
-    await until(() => charger.outbox.length >= 2, "queued readings");
+    await until(() => charger.outbox.length >= 3, "queued readings");
     expect(csms.received.length).toBe(before); // nothing reaches the backend while the link is down
     await until(() => charger.online && charger.outbox.length === 0, "reconnected and flushed");
     expect(csms.connections).toBe(2);
