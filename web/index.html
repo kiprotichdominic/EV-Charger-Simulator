@@ -96,6 +96,8 @@
   .hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
   .form-error { color: var(--danger); font-size: 13px; margin: 10px 0 0; }
   .browser-note { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .local-note { margin: 8px 0 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--info-bg); color: var(--info-fg); font-size: 12px; }
+  .local-note[hidden] { display: none; }
   .form-error:empty { display: none; }
 
   /* Charger */
@@ -233,6 +235,7 @@
         <label for="url">Backend URL</label>
         <input id="url" required placeholder="wss://csms.example.com/ocpp" spellcheck="false" autocomplete="off">
         <p class="hint">Up to <code>/ocpp</code>. The charger ID is added for you. Use <code>wss://</code>; plain <code>ws://</code> works only to localhost.</p>
+        <p class="local-note" id="url-local" hidden></p>
         <label for="cpid">Charge point ID</label>
         <input id="cpid" required placeholder="SIM-001" spellcheck="false" autocomplete="off">
         <label id="ver-label">OCPP version</label>
@@ -254,7 +257,7 @@
         <div style="margin-top:16px"><button class="btn primary block" type="submit" id="connect-btn"><svg class="i"><use href="#i-plug"/></svg>Connect</button></div>
         <p class="form-error" id="connect-msg" role="alert"></p>
       </form>
-      <p class="hint browser-note">Everything runs in this tab: closing or reloading it disconnects the chargers. Browsers cannot send a password, so for a backend that needs Basic auth, run the Python version locally.</p>
+      <p class="hint browser-note">Everything runs in this tab: closing or reloading it disconnects the chargers. To reach a backend on your own computer or local network, your browser asks once for permission: choose Allow. Browsers cannot send a password, so for a backend that needs Basic auth, run the Python version locally.</p>
     </section>
   </aside>
 

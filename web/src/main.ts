@@ -2,6 +2,7 @@
 import { connect, type Action, type Outage } from "./api";
 import type { ChargerSnapshot, Frame } from "./engine/charger";
 import type { Version } from "./engine/schemas";
+import { accessState, addressSpace, isBrave, requestAccess, type AccessState } from "./local-access";
 
 type Conn = ChargerSnapshot["connectors"][number];
 type Described = { title: string; kind: "call" | "result" | "err"; body: unknown };
@@ -88,6 +89,29 @@ function urlProblem(url: string): string | null {
   return null;
 }
 
+/** Under the URL field: say up front that a backend on this machine or the local network needs the user's OK. */
+async function updateLocalNote() {
+  const note = $("#url-local");
+  const url = input("url").value.trim();
+  const target = addressSpace(url, location.hostname);
+  if (!target) {
+    note.hidden = true;
+    return;
+  }
+  const where = target === "loopback" ? "your computer" : "your local network";
+  const state = await accessState(target);
+  if (url !== input("url").value.trim()) return; // the field changed while we asked
+  note.hidden = false;
+  note.textContent =
+    state === "granted"
+      ? `This backend is on ${where}, and this site is allowed to reach it.`
+      : state === "denied"
+        ? `This backend is on ${where}, and your browser is blocking this site from reaching it. Allow "${isBrave() ? "Localhost access" : "Local network access"}" in Site settings (the icon left of the address bar).`
+        : `This backend is on ${where}. When you connect, your browser asks to allow ${isBrave() ? "localhost" : "local network"} access: choose Allow. It asks only once.`;
+}
+input("url").addEventListener("input", () => void updateLocalNote());
+void updateLocalNote();
+
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 function toast(text: string, bad = false) {
   const t = $("#toast");
@@ -128,6 +152,16 @@ $("#connect").addEventListener("submit", async (e) => {
   };
   store.set("sim-form", values);
   try {
+    // A public page reaching this machine or the local network needs the user's OK; ask before connecting.
+    const target = addressSpace(url, location.hostname);
+    if (target && (await accessState(target)) !== "granted") {
+      btn.lastChild!.textContent = "Waiting for local access…";
+      toast("Your browser may ask to allow access to your local network: choose Allow.");
+      const state = await requestAccess(url, target);
+      access.set(url, state);
+      if (state === "denied") msg.textContent = blockedText(url);
+      btn.lastChild!.textContent = "Connecting…";
+    }
     const c = await api("add", {
       url,
       charge_point_id: cpid,
@@ -175,6 +209,39 @@ let filter = "all",
 const typed: Record<string, string> = {}; // "cpid/no" -> card value
 let recentCards = store.get<string[]>("sim-cards", ["RFID0001"]);
 let confirmRemove = 0; // when Remove was first pressed; a second press within 3 s removes
+const access = new Map<string, AccessState>(); // backend URL -> local network permission, for local backends
+let asking = false; // a local network permission request is waiting for the user
+
+function siteSettingName() {
+  return isBrave() ? "Localhost access" : "Local network access";
+}
+function blockedText(url: string) {
+  return (
+    `Your browser is blocking this site from reaching ${new URL(url).host}. Allow it: click the icon left of the ` +
+    `address bar, open Site settings, set "${siteSettingName()}" to Allow, then press Reconnect.`
+  );
+}
+
+/** Why a charger on this machine or the local network cannot connect, and what to do: null if not that case. */
+function localAccessBanner(c: ChargerSnapshot): string | null {
+  const target = addressSpace(c.url, location.hostname);
+  const unreachable = c.error?.startsWith("could not open the connection") || c.error?.startsWith("the handshake took");
+  if (!target || c.state === "connected" || c.state === "disconnected" || !unreachable) return null;
+  const host = esc(new URL(c.url).host);
+  const state = access.get(c.url) ?? "unknown";
+  const allow = `<button class="btn" data-op="allow-local" type="button" style="margin-left:8px;height:28px" ${asking ? "disabled" : ""}>${asking ? "Waiting for your answer…" : "Allow access"}</button>`;
+  if (state === "denied") return `<div class="banner">${icon("alert")}<span>${esc(blockedText(c.url))}</span></div>`;
+  if (state === "prompt") {
+    return `<div class="banner warn">${icon("alert")}<span><b>This site needs your permission to reach ${host}.</b> Press Allow access, then choose Allow when the browser asks.${allow}</span></div>`;
+  }
+  const where = target === "loopback" ? "this computer" : "your local network";
+  const granted = state === "granted" ? "Access is allowed, so check that" : `Check that`;
+  return `<div class="banner warn">${icon("alert")}<span><b>Cannot reach ${host} on ${where}.</b> ${granted} the backend is running at that address and accepts OCPP ${esc(c.version)}. ${
+    state === "granted"
+      ? ""
+      : `Your browser may also be blocking this site: allow "${siteSettingName()}" in Site settings (the icon left of the address bar), or press Allow access.${allow}`
+  }</span></div>`;
+}
 
 function select(cpid: string | null) {
   if (selected === cpid) return;
@@ -262,8 +329,10 @@ function renderBoard() {
   const present = ["connected", "offline", "connecting"].includes(c.state);
   let [tone, label] = STATE[c.state] ?? ["", c.state];
   if (c.state === "offline" && c.retry_in_s != null) label += ` · retry in ${Math.ceil(c.retry_in_s)} s`;
-  let banner = "";
-  if (c.state === "failed")
+  let banner = localAccessBanner(c) ?? "";
+  if (banner) {
+    // the local network case explains itself
+  } else if (c.state === "failed")
     banner = `<div class="banner">${icon("alert")}<span>${esc(c.error ?? "Could not connect.")} It will not retry on its own; fix it and press Reconnect.</span></div>`;
   else if (!online && present && c.offline_reason) {
     const why = c.offline_reason.startsWith("network drop")
@@ -395,6 +464,20 @@ $("#board").addEventListener("click", async (e) => {
     if (b.dataset.op === "reconnect") {
       await api("reconnect", { cpid });
       toast("Reconnecting…");
+    } else if (b.dataset.op === "allow-local") {
+      const c = chargers.find((x) => x.charge_point_id === cpid);
+      const target = c && addressSpace(c.url, location.hostname);
+      if (c && target && !asking) {
+        asking = true;
+        renderBoard();
+        const state = await requestAccess(c.url, target).finally(() => (asking = false));
+        access.set(c.url, state);
+        if (state === "denied") toast(blockedText(c.url), true);
+        else {
+          await api("reconnect", { cpid }); // try now instead of waiting out the backoff
+          toast("Reconnecting…");
+        }
+      }
     } else if (b.dataset.outage) {
       const kind = b.dataset.outage as Outage;
       await api("outage", { cpid, kind, seconds: outageSecs });
@@ -556,6 +639,11 @@ function render() {
 async function refresh() {
   try {
     chargers = await api("list", {});
+    // Keep the local network permission current (the user may change it in Site settings at any time).
+    for (const url of new Set(chargers.map((c) => c.url))) {
+      const target = addressSpace(url, location.hostname);
+      if (target) access.set(url, await accessState(target));
+    }
     if (chargers.length && !chargers.some((c) => c.charge_point_id === selected)) select(chargers[0].charge_point_id);
     if (!chargers.length) {
       select(null);

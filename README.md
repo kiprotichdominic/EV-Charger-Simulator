@@ -181,6 +181,7 @@ What differs from the Python version, because of what a browser allows:
 | --- | --- | --- |
 | Password (Basic auth) | Yes | No: a browser WebSocket cannot send an Authorization header |
 | `ws://` | Any host | Only to localhost from the published (HTTPS) page; use `wss://` otherwise |
+| Backend on this machine or the local network | Just works | The published page needs the browser's permission once (Chrome: Local network access; Brave: Localhost access). The page asks before connecting and explains what to do if it is blocked |
 | Refused handshake (401, bad subprotocol) | Marked failed, no retry | The browser does not say why, so it keeps retrying with backoff |
 | Network drop / power cut | The socket is aborted | The charger stops using the socket at once and closes it (code 4000) just before reconnecting; until then the backend sees it open |
 | Lifetime | Until the server stops | Until the tab is closed or reloaded (the page warns first) |
